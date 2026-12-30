@@ -9,8 +9,65 @@ axios.defaults.withCredentials = true;
 const DEFAULT_MODEL_URL = "/models/sample-product.glb";
 const DEFAULT_MODEL_NAME = "sample-product.glb";
 const DEFAULT_BG_COLOR = "#0f172a";
+const DEFAULT_MATERIAL_OPTIONS = {
+  tint: null,
+  metalness: null,
+  roughness: null,
+};
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".glb", ".gltf"];
+
+const serializeMaterialOptions = (options) => {
+  if (!options || typeof options !== "object") {
+    return undefined;
+  }
+
+  const cleaned = {};
+  if (typeof options.tint === "string" && options.tint.trim()) {
+    cleaned.tint = options.tint.trim();
+  }
+  if (
+    typeof options.metalness === "number" &&
+    Number.isFinite(options.metalness)
+  ) {
+    cleaned.metalness = options.metalness;
+  }
+  if (
+    typeof options.roughness === "number" &&
+    Number.isFinite(options.roughness)
+  ) {
+    cleaned.roughness = options.roughness;
+  }
+
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+};
+
+const normalizeMaterialOptions = (options) => ({
+  tint:
+    typeof options?.tint === "string" && options.tint.trim()
+      ? options.tint.trim()
+      : null,
+  metalness:
+    typeof options?.metalness === "number" &&
+    Number.isFinite(options.metalness)
+      ? options.metalness
+      : null,
+  roughness:
+    typeof options?.roughness === "number" &&
+    Number.isFinite(options.roughness)
+      ? options.roughness
+      : null,
+});
+
+const generateHotspotId = () => {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `hs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+};
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const ViewerContext = createContext();
@@ -22,6 +79,15 @@ export const ViewerProvider = ({ children }) => {
   const [backgroundColor, setBackgroundColor] = useState(DEFAULT_BG_COLOR);
   const [wireframeMode, setWireframeMode] = useState(false);
 
+  const [materialOptions, setMaterialOptions] = useState(
+    DEFAULT_MATERIAL_OPTIONS,
+  );
+  const [environmentMode, setEnvironmentMode] = useState("minimal");
+  const [hotspots, setHotspots] = useState([]);
+  const [showHotspots, setShowHotspots] = useState(true);
+  const [isAddingHotspot, setIsAddingHotspot] = useState(false);
+  const [selectedHotspotId, setSelectedHotspotId] = useState(null);
+
   const [savedConfigs, setSavedConfigs] = useState([]);
   const [activeConfigId, setActiveConfigId] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -29,6 +95,45 @@ export const ViewerProvider = ({ children }) => {
   const [isLoadingConfigs, setIsLoadingConfigs] = useState(true);
   const [configsError, setConfigsError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+
+  const updateMaterialOption = useCallback((key, value) => {
+    setMaterialOptions((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  }, []);
+
+  const resetMaterialOptions = useCallback(() => {
+    setMaterialOptions({ ...DEFAULT_MATERIAL_OPTIONS });
+  }, []);
+
+  const addHotspot = useCallback(({ label, description, position }) => {
+    if (!label?.trim() || !position) return null;
+
+    const newHotspot = {
+      id: generateHotspotId(),
+      label: label.trim(),
+      description: typeof description === "string" ? description.trim() : "",
+      position: {
+        x: position.x,
+        y: position.y,
+        z: position.z,
+      },
+    };
+
+    setHotspots((prev) => [...prev, newHotspot]);
+    setShowHotspots(true);
+    setIsAddingHotspot(false);
+    setSelectedHotspotId(newHotspot.id);
+    toast.success(`Pinned "${newHotspot.label}"`);
+    return newHotspot;
+  }, []);
+
+  const removeHotspot = useCallback((id) => {
+    if (!id) return;
+    setHotspots((prev) => prev.filter((item) => item.id !== id));
+    setSelectedHotspotId((prev) => (prev === id ? null : prev));
+  }, []);
 
   const fetchConfigs = useCallback(async ({ showErrorToast = true } = {}) => {
     setIsLoadingConfigs(true);
@@ -114,6 +219,10 @@ export const ViewerProvider = ({ children }) => {
         setModelUrl(data.data.modelUrl);
         setModelName(data.data.originalName || data.data.filename || file.name);
         setModelSize(data.data.size ?? file.size);
+        setMaterialOptions({ ...DEFAULT_MATERIAL_OPTIONS });
+        setHotspots([]);
+        setIsAddingHotspot(false);
+        setSelectedHotspotId(null);
         setActiveConfigId(null);
         toast.success(data.message || "Model uploaded successfully");
         return data.data;
@@ -143,6 +252,9 @@ export const ViewerProvider = ({ children }) => {
           modelUrl,
           backgroundColor,
           wireframeMode,
+          environmentMode,
+          materialOptions: serializeMaterialOptions(materialOptions),
+          hotspots,
         };
 
         const { data } = await axios.post("/api/settings", payload);
@@ -165,16 +277,38 @@ export const ViewerProvider = ({ children }) => {
         setIsSaving(false);
       }
     },
-    [modelName, modelUrl, backgroundColor, wireframeMode],
+    [
+      modelName,
+      modelUrl,
+      backgroundColor,
+      wireframeMode,
+      environmentMode,
+      materialOptions,
+      hotspots,
+    ],
   );
 
   const applyConfig = useCallback((config) => {
     if (!config) return;
+    const restoredHotspots = Array.isArray(config.hotspots)
+      ? config.hotspots
+      : [];
+
     setModelUrl(config.modelUrl);
     setModelName(config.modelName);
     setModelSize(null);
     setBackgroundColor(config.backgroundColor);
     setWireframeMode(Boolean(config.wireframeMode));
+    setEnvironmentMode(
+      config.environmentMode === "studio" ? "studio" : "minimal",
+    );
+    setMaterialOptions(normalizeMaterialOptions(config.materialOptions));
+    setHotspots(restoredHotspots);
+    setIsAddingHotspot(false);
+    setSelectedHotspotId(null);
+    if (restoredHotspots.length > 0) {
+      setShowHotspots(true);
+    }
     setActiveConfigId(config._id || null);
     toast.success(`Loaded "${config.name || config.modelName}"`);
   }, []);
@@ -210,6 +344,12 @@ export const ViewerProvider = ({ children }) => {
     modelSize,
     backgroundColor,
     wireframeMode,
+    materialOptions,
+    environmentMode,
+    hotspots,
+    showHotspots,
+    isAddingHotspot,
+    selectedHotspotId,
     savedConfigs,
     activeConfigId,
     isUploading,
@@ -219,6 +359,14 @@ export const ViewerProvider = ({ children }) => {
     deletingId,
     setBackgroundColor,
     setWireframeMode,
+    updateMaterialOption,
+    resetMaterialOptions,
+    setEnvironmentMode,
+    setShowHotspots,
+    setIsAddingHotspot,
+    setSelectedHotspotId,
+    addHotspot,
+    removeHotspot,
     uploadModel,
     saveConfig,
     fetchConfigs,

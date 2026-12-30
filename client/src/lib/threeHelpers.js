@@ -1,5 +1,8 @@
 import * as THREE from "three";
 
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+const TINT_BLEND_FACTOR = 0.55;
+
 /**
  * Scales an Object3D uniformly so its largest bounding-box dimension matches
  * targetSize, and centers it at the world origin (0, 0, 0).
@@ -108,4 +111,96 @@ export function toggleModelWireframe(object, enabled) {
       }
     }
   });
+}
+
+/**
+ * Captures cloned color, metalness, and roughness values for every unique
+ * mesh material before any runtime overrides are applied.
+ */
+export function cacheOriginalMaterials(object) {
+  const snapshots = new Map();
+  if (!object) {
+    return snapshots;
+  }
+
+  object.traverse((child) => {
+    if (!child.isMesh || !child.material) {
+      return;
+    }
+
+    const matList = Array.isArray(child.material)
+      ? child.material
+      : [child.material];
+
+    for (const material of matList) {
+      if (!material || snapshots.has(material)) {
+        continue;
+      }
+
+      snapshots.set(material, {
+        color: material.color ? material.color.clone() : null,
+        metalness:
+          typeof material.metalness === "number" ? material.metalness : null,
+        roughness:
+          typeof material.roughness === "number" ? material.roughness : null,
+      });
+    }
+  });
+
+  return snapshots;
+}
+
+/**
+ * Applies optional tint, metalness, and roughness overrides using cached
+ * original snapshots so clearing any field restores exact original values.
+ */
+export function applyMaterialOverrides(
+  object,
+  materialOptions,
+  originalMaterials,
+) {
+  if (!object || !originalMaterials || originalMaterials.size === 0) {
+    return;
+  }
+
+  const tintHex =
+    typeof materialOptions?.tint === "string" &&
+    HEX_COLOR_REGEX.test(materialOptions.tint.trim())
+      ? materialOptions.tint.trim()
+      : null;
+  const tintColor = tintHex ? new THREE.Color(tintHex) : null;
+
+  const metalnessOverride =
+    typeof materialOptions?.metalness === "number" &&
+    Number.isFinite(materialOptions.metalness)
+      ? THREE.MathUtils.clamp(materialOptions.metalness, 0, 1)
+      : null;
+
+  const roughnessOverride =
+    typeof materialOptions?.roughness === "number" &&
+    Number.isFinite(materialOptions.roughness)
+      ? THREE.MathUtils.clamp(materialOptions.roughness, 0, 1)
+      : null;
+
+  for (const [material, original] of originalMaterials.entries()) {
+    if (material.color && original.color) {
+      if (tintColor) {
+        material.color.copy(original.color).lerp(tintColor, TINT_BLEND_FACTOR);
+      } else {
+        material.color.copy(original.color);
+      }
+    }
+
+    if (typeof material.metalness === "number" && original.metalness !== null) {
+      material.metalness =
+        metalnessOverride !== null ? metalnessOverride : original.metalness;
+    }
+
+    if (typeof material.roughness === "number" && original.roughness !== null) {
+      material.roughness =
+        roughnessOverride !== null ? roughnessOverride : original.roughness;
+    }
+
+    material.needsUpdate = true;
+  }
 }

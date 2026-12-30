@@ -1,22 +1,49 @@
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
 } from "react";
 import { AlertCircle, Loader2, RotateCw } from "lucide-react";
 import { useThreeViewer } from "../hooks/useThreeViewer.js";
+import HotspotOverlay from "./HotspotOverlay.jsx";
 
 const ViewerCanvas = forwardRef(function ViewerCanvas(
   {
     modelUrl = "/models/sample-product.glb",
     backgroundColor = "#0f172a",
     wireframe = false,
+    environmentMode = "minimal",
+    materialOptions = null,
+    hotspots = [],
+    showHotspots = true,
+    isAddingHotspot = false,
+    selectedHotspotId = null,
+    onSelectHotspot,
+    onAddHotspot,
+    onRemoveHotspot,
+    onCancelAddHotspot,
     className = "",
   },
   ref,
 ) {
   const containerRef = useRef(null);
+  const [pendingState, setPendingState] = useState(null);
+
+  const handleHotspotPlace = useCallback(
+    (position) => {
+      setPendingState({ url: modelUrl, position });
+    },
+    [modelUrl],
+  );
+
+  const pendingPosition =
+    pendingState && pendingState.url === modelUrl
+      ? pendingState.position
+      : null;
+
   const {
     isLoading,
     progress,
@@ -24,11 +51,20 @@ const ViewerCanvas = forwardRef(function ViewerCanvas(
     resetCamera,
     setBackgroundColor,
     setWireframe,
+    setMaterialOptions,
+    setEnvironmentMode,
+    setHotspots,
+    setShowHotspots,
+    setHotspotPlacementMode,
+    registerHotspotElement,
     loadModel,
   } = useThreeViewer(containerRef, {
     initialModelUrl: modelUrl,
     initialBackgroundColor: backgroundColor,
     initialWireframe: wireframe,
+    initialEnvironmentMode: environmentMode,
+    initialMaterialOptions: materialOptions,
+    onHotspotPlace: handleHotspotPlace,
   });
 
   useImperativeHandle(
@@ -37,9 +73,18 @@ const ViewerCanvas = forwardRef(function ViewerCanvas(
       resetCamera,
       setBackgroundColor,
       setWireframe,
+      setMaterialOptions,
+      setEnvironmentMode,
       loadModel,
     }),
-    [resetCamera, setBackgroundColor, setWireframe, loadModel],
+    [
+      resetCamera,
+      setBackgroundColor,
+      setWireframe,
+      setMaterialOptions,
+      setEnvironmentMode,
+      loadModel,
+    ],
   );
 
   useEffect(() => {
@@ -51,8 +96,42 @@ const ViewerCanvas = forwardRef(function ViewerCanvas(
   }, [wireframe, setWireframe]);
 
   useEffect(() => {
+    setMaterialOptions(materialOptions);
+  }, [materialOptions, setMaterialOptions]);
+
+  useEffect(() => {
+    setEnvironmentMode(environmentMode);
+  }, [environmentMode, setEnvironmentMode]);
+
+  useEffect(() => {
+    setHotspots(hotspots);
+  }, [hotspots, setHotspots]);
+
+  useEffect(() => {
+    setShowHotspots(showHotspots);
+  }, [showHotspots, setShowHotspots]);
+
+  useEffect(() => {
+    setHotspotPlacementMode(isAddingHotspot && !pendingPosition);
+  }, [isAddingHotspot, pendingPosition, setHotspotPlacementMode]);
+
+  useEffect(() => {
     loadModel(modelUrl);
   }, [modelUrl, loadModel]);
+
+  const handleConfirmHotspot = (hotspotData) => {
+    onAddHotspot?.(hotspotData);
+    setPendingState(null);
+  };
+
+  const handleCancelPending = () => {
+    setPendingState(null);
+  };
+
+  const handleCancelAdd = () => {
+    setPendingState(null);
+    onCancelAddHotspot?.();
+  };
 
   return (
     <div
@@ -63,11 +142,27 @@ const ViewerCanvas = forwardRef(function ViewerCanvas(
         className="w-full h-full cursor-grab active:cursor-grabbing"
       />
 
+      {!isLoading && !error && (
+        <HotspotOverlay
+          hotspots={hotspots}
+          showHotspots={showHotspots}
+          isAddingHotspot={isAddingHotspot}
+          pendingPosition={pendingPosition}
+          selectedHotspotId={selectedHotspotId}
+          onSelectHotspot={(id) => onSelectHotspot?.(id)}
+          onCancelAdd={handleCancelAdd}
+          onConfirmAdd={handleConfirmHotspot}
+          onCancelPending={handleCancelPending}
+          onDeleteHotspot={(id) => onRemoveHotspot?.(id)}
+          registerHotspotElement={registerHotspotElement}
+        />
+      )}
+
       {isLoading && (
         <div
           role="status"
           aria-live="polite"
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-sm text-slate-100"
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/75 backdrop-blur-sm text-slate-100"
         >
           <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
           <p className="mt-3 text-sm font-medium">Loading 3D model...</p>
@@ -90,7 +185,7 @@ const ViewerCanvas = forwardRef(function ViewerCanvas(
       {!isLoading && error && (
         <div
           role="alert"
-          className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-6"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-6"
         >
           <div className="max-w-sm w-full rounded-2xl border border-red-500/30 bg-slate-900/95 p-6 text-center shadow-2xl">
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
