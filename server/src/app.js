@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import { ApiError } from "./utils/ApiError.js";
 import { ApiResponse } from "./utils/ApiResponse.js";
 
 const app = express();
@@ -7,9 +8,9 @@ const app = express();
 // Middleware setup
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim())
-      : true,
+    origin: process.env.CORS_ORIGIN?.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     credentials: true,
   }),
 );
@@ -27,6 +28,11 @@ app.get("/api/health", (req, res) => {
         "Server is running",
       ),
     );
+});
+
+// 404 handler for unmatched routes
+app.use((req, res, next) => {
+  next(new ApiError(404, "Route not found"));
 });
 
 // Global error handler — catches ApiError and other thrown errors
