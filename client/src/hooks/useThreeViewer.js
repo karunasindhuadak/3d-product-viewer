@@ -129,7 +129,6 @@ export function useThreeViewer(
     if (nextMode === "studio") {
       if (!studioEnvRTRef.current) {
         const pmremGenerator = new THREE.PMREMGenerator(renderer);
-        pmremGenerator.compileEquirectangularShader();
         const roomEnv = new RoomEnvironment();
         studioEnvRTRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
         roomEnv.dispose();
@@ -310,7 +309,7 @@ export function useThreeViewer(
     renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const canvas = renderer.domElement;
     canvas.style.width = "100%";

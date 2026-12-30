@@ -8,11 +8,14 @@ import { ApiResponse } from "./utils/ApiResponse.js";
 
 const app = express();
 
+// Trust first reverse proxy (e.g., Render) so req.protocol respects X-Forwarded-Proto
+app.set("trust proxy", 1);
+
 // Middleware setup
 app.use(
   cors({
     origin: process.env.CORS_ORIGIN?.split(",")
-      .map((origin) => origin.trim())
+      .map((origin) => origin.trim().replace(/\/+$/, ""))
       .filter(Boolean),
     credentials: true,
   }),

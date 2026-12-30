@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import {
   AlertCircle,
   Bookmark,
@@ -9,6 +9,30 @@ import {
 } from "lucide-react";
 import { ViewerContext } from "../context/ViewerContext.jsx";
 import { formatTimestamp } from "../lib/format.js";
+import { TOAST_MESSAGES } from "../lib/toastMessages.js";
+
+const LoadingConfigsNotice = () => {
+  const [showWakeHint, setShowWakeHint] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowWakeHint(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-6 text-center text-xs text-slate-400">
+      <div className="flex items-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+        Loading saved configs...
+      </div>
+      {showWakeHint ? (
+        <p className="text-[11px] text-slate-500">
+          {TOAST_MESSAGES.slowLoadHint}
+        </p>
+      ) : null}
+    </div>
+  );
+};
 
 const SavedConfigs = ({ onApply }) => {
   const {
@@ -55,12 +79,7 @@ const SavedConfigs = ({ onApply }) => {
         </button>
       </div>
 
-      {isLoadingConfigs && (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-6 text-xs text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-          Loading saved configs...
-        </div>
-      )}
+      {isLoadingConfigs && <LoadingConfigsNotice />}
 
       {!isLoadingConfigs && configsError && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">

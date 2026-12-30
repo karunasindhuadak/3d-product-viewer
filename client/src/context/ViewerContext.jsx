@@ -1,10 +1,22 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
+import {
+  getFriendlyErrorMessage,
+  TOAST_IDS,
+  TOAST_MESSAGES,
+} from "../lib/toastMessages.js";
 
-const backendUrl = import.meta.env.VITE_BACKEND_URL;
+const backendUrl = (import.meta.env.VITE_BACKEND_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+const hasBackend = Boolean(backendUrl);
 axios.defaults.baseURL = backendUrl;
 axios.defaults.withCredentials = true;
+axios.defaults.timeout = 65000;
+
+const isValidApiEnvelope = (data) =>
+  Boolean(data && typeof data === "object" && "success" in data);
 
 const DEFAULT_MODEL_URL = "/models/sample-product.glb";
 const DEFAULT_MODEL_NAME = "sample-product.glb";
@@ -125,35 +137,70 @@ export const ViewerProvider = ({ children }) => {
     setShowHotspots(true);
     setIsAddingHotspot(false);
     setSelectedHotspotId(newHotspot.id);
-    toast.success(`Pinned "${newHotspot.label}"`);
+    toast.success(TOAST_MESSAGES.hotspotAdded(newHotspot.label), {
+      id: TOAST_IDS.hotspot,
+    });
     return newHotspot;
   }, []);
 
-  const removeHotspot = useCallback((id) => {
-    if (!id) return;
-    setHotspots((prev) => prev.filter((item) => item.id !== id));
-    setSelectedHotspotId((prev) => (prev === id ? null : prev));
-  }, []);
+  const removeHotspot = useCallback(
+    (id) => {
+      if (!id) return;
+      const target = hotspots.find((item) => item.id === id);
+      setHotspots((prev) => prev.filter((item) => item.id !== id));
+      setSelectedHotspotId((prev) => (prev === id ? null : prev));
+      toast.success(TOAST_MESSAGES.hotspotRemoved(target?.label), {
+        id: TOAST_IDS.hotspot,
+      });
+    },
+    [hotspots],
+  );
 
   const fetchConfigs = useCallback(async ({ showErrorToast = true } = {}) => {
+    if (!hasBackend) {
+      setConfigsError(TOAST_MESSAGES.serviceUnavailable);
+      setIsLoadingConfigs(false);
+      if (showErrorToast) {
+        toast.error(TOAST_MESSAGES.serviceUnavailable, {
+          id: TOAST_IDS.unavailable,
+        });
+      }
+      return;
+    }
+
     setIsLoadingConfigs(true);
     setConfigsError(null);
     try {
       const { data } = await axios.get("/api/settings");
+      if (!isValidApiEnvelope(data)) {
+        setConfigsError(TOAST_MESSAGES.unexpectedResponse);
+        if (showErrorToast) {
+          toast.error(TOAST_MESSAGES.unexpectedResponse, {
+            id: TOAST_IDS.loadConfigs,
+          });
+        }
+        return;
+      }
       if (data.success) {
         setSavedConfigs(Array.isArray(data.data) ? data.data : []);
+        toast.dismiss(TOAST_IDS.loadConfigs);
       } else {
-        const message = data.message || "Failed to load saved configurations";
-        setConfigsError(message);
-        if (showErrorToast) toast.error(message);
+        setConfigsError(TOAST_MESSAGES.fetchError);
+        if (showErrorToast) {
+          toast.error(TOAST_MESSAGES.fetchError, {
+            id: TOAST_IDS.loadConfigs,
+          });
+        }
       }
     } catch (error) {
-      const message =
-        error.response?.data?.message ||
-        error.message ||
-        "Failed to load saved configurations";
+      const message = getFriendlyErrorMessage(error, {
+        hasBackend,
+        fallback: TOAST_MESSAGES.fetchError,
+      });
       setConfigsError(message);
-      if (showErrorToast) toast.error(message);
+      if (showErrorToast) {
+        toast.error(message, { id: TOAST_IDS.loadConfigs });
+      }
     } finally {
       setIsLoadingConfigs(false);
     }
@@ -163,24 +210,42 @@ export const ViewerProvider = ({ children }) => {
     let cancelled = false;
 
     const loadInitialConfigs = async () => {
+      if (!hasBackend) {
+        setConfigsError(TOAST_MESSAGES.serviceUnavailable);
+        setIsLoadingConfigs(false);
+        toast.error(TOAST_MESSAGES.serviceUnavailable, {
+          id: TOAST_IDS.unavailable,
+        });
+        return;
+      }
+
       try {
         const { data } = await axios.get("/api/settings");
         if (cancelled) return;
+        if (!isValidApiEnvelope(data)) {
+          setConfigsError(TOAST_MESSAGES.unexpectedResponse);
+          toast.error(TOAST_MESSAGES.unexpectedResponse, {
+            id: TOAST_IDS.loadConfigs,
+          });
+          return;
+        }
         if (data.success) {
           setSavedConfigs(Array.isArray(data.data) ? data.data : []);
           setConfigsError(null);
         } else {
-          setConfigsError(
-            data.message || "Failed to load saved configurations",
-          );
+          setConfigsError(TOAST_MESSAGES.fetchError);
+          toast.error(TOAST_MESSAGES.fetchError, {
+            id: TOAST_IDS.loadConfigs,
+          });
         }
       } catch (error) {
         if (cancelled) return;
-        const message =
-          error.response?.data?.message ||
-          error.message ||
-          "Failed to load saved configurations";
+        const message = getFriendlyErrorMessage(error, {
+          hasBackend,
+          fallback: TOAST_MESSAGES.fetchError,
+        });
         setConfigsError(message);
+        toast.error(message, { id: TOAST_IDS.loadConfigs });
       } finally {
         if (!cancelled) setIsLoadingConfigs(false);
       }
@@ -195,17 +260,28 @@ export const ViewerProvider = ({ children }) => {
   const uploadModel = useCallback(async (file) => {
     if (!file) return null;
 
+    if (!hasBackend) {
+      toast.error(TOAST_MESSAGES.serviceUnavailable, {
+        id: TOAST_IDS.unavailable,
+      });
+      return null;
+    }
+
     const lowerName = (file.name || "").toLowerCase();
     const isValidExt = ALLOWED_EXTENSIONS.some((ext) =>
       lowerName.endsWith(ext),
     );
     if (!isValidExt) {
-      toast.error("Invalid file type. Please choose a .glb or .gltf file.");
+      toast.error(TOAST_MESSAGES.uploadInvalidType, {
+        id: TOAST_IDS.uploadValidation,
+      });
       return null;
     }
 
     if (file.size > MAX_UPLOAD_BYTES) {
-      toast.error("File too large. Maximum allowed size is 25MB.");
+      toast.error(TOAST_MESSAGES.uploadTooLarge, {
+        id: TOAST_IDS.uploadValidation,
+      });
       return null;
     }
 
@@ -213,9 +289,10 @@ export const ViewerProvider = ({ children }) => {
     formData.append("model", file);
 
     setIsUploading(true);
+    toast.loading(TOAST_MESSAGES.uploadLoading, { id: TOAST_IDS.upload });
     try {
       const { data } = await axios.post("/api/models/upload", formData);
-      if (data.success && data.data?.modelUrl) {
+      if (isValidApiEnvelope(data) && data.success && data.data?.modelUrl) {
         setModelUrl(data.data.modelUrl);
         setModelName(data.data.originalName || data.data.filename || file.name);
         setModelSize(data.data.size ?? file.size);
@@ -224,16 +301,18 @@ export const ViewerProvider = ({ children }) => {
         setIsAddingHotspot(false);
         setSelectedHotspotId(null);
         setActiveConfigId(null);
-        toast.success(data.message || "Model uploaded successfully");
+        toast.success(TOAST_MESSAGES.uploadSuccess, { id: TOAST_IDS.upload });
         return data.data;
       }
-      toast.error(data.message || "Failed to upload model");
+      toast.error(TOAST_MESSAGES.uploadError, { id: TOAST_IDS.upload });
       return null;
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to upload model",
+        getFriendlyErrorMessage(error, {
+          hasBackend,
+          fallback: TOAST_MESSAGES.uploadError,
+        }),
+        { id: TOAST_IDS.upload },
       );
       return null;
     } finally {
@@ -243,7 +322,15 @@ export const ViewerProvider = ({ children }) => {
 
   const saveConfig = useCallback(
     async (name) => {
+      if (!hasBackend) {
+        toast.error(TOAST_MESSAGES.serviceUnavailable, {
+          id: TOAST_IDS.unavailable,
+        });
+        return null;
+      }
+
       setIsSaving(true);
+      toast.loading(TOAST_MESSAGES.saveLoading, { id: TOAST_IDS.save });
       try {
         const trimmedName = typeof name === "string" ? name.trim() : "";
         const payload = {
@@ -258,19 +345,21 @@ export const ViewerProvider = ({ children }) => {
         };
 
         const { data } = await axios.post("/api/settings", payload);
-        if (data.success && data.data) {
+        if (isValidApiEnvelope(data) && data.success && data.data) {
           setSavedConfigs((prev) => [data.data, ...prev]);
           setActiveConfigId(data.data._id);
-          toast.success(data.message || "Configuration saved");
+          toast.success(TOAST_MESSAGES.saveSuccess, { id: TOAST_IDS.save });
           return data.data;
         }
-        toast.error(data.message || "Failed to save configuration");
+        toast.error(TOAST_MESSAGES.saveError, { id: TOAST_IDS.save });
         return null;
       } catch (error) {
         toast.error(
-          error.response?.data?.message ||
-            error.message ||
-            "Failed to save configuration",
+          getFriendlyErrorMessage(error, {
+            hasBackend,
+            fallback: TOAST_MESSAGES.saveError,
+          }),
+          { id: TOAST_IDS.save },
         );
         return null;
       } finally {
@@ -310,27 +399,39 @@ export const ViewerProvider = ({ children }) => {
       setShowHotspots(true);
     }
     setActiveConfigId(config._id || null);
-    toast.success(`Loaded "${config.name || config.modelName}"`);
+    toast.success(
+      TOAST_MESSAGES.applySuccess(config.name || config.modelName),
+      { id: TOAST_IDS.applyConfig },
+    );
   }, []);
 
   const deleteConfig = useCallback(async (id) => {
     if (!id) return false;
+    if (!hasBackend) {
+      toast.error(TOAST_MESSAGES.serviceUnavailable, {
+        id: TOAST_IDS.unavailable,
+      });
+      return false;
+    }
     setDeletingId(id);
+    toast.loading(TOAST_MESSAGES.deleteLoading, { id: TOAST_IDS.delete });
     try {
       const { data } = await axios.delete(`/api/settings/${id}`);
-      if (data.success) {
+      if (isValidApiEnvelope(data) && data.success) {
         setSavedConfigs((prev) => prev.filter((item) => item._id !== id));
         setActiveConfigId((prev) => (prev === id ? null : prev));
-        toast.success(data.message || "Configuration deleted");
+        toast.success(TOAST_MESSAGES.deleteSuccess, { id: TOAST_IDS.delete });
         return true;
       }
-      toast.error(data.message || "Failed to delete configuration");
+      toast.error(TOAST_MESSAGES.deleteError, { id: TOAST_IDS.delete });
       return false;
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to delete configuration",
+        getFriendlyErrorMessage(error, {
+          hasBackend,
+          fallback: TOAST_MESSAGES.deleteError,
+        }),
+        { id: TOAST_IDS.delete },
       );
       return false;
     } finally {
