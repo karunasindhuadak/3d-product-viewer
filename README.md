@@ -4,9 +4,9 @@ A full-stack MERN + Three.js interactive 3D product viewer that lets users inspe
 
 ## Live Demo
 
-- **Frontend (Vercel):** [Live Demo — Coming Soon](https://your-app.vercel.app)
-- **Backend Health (Render):** `https://your-api.onrender.com/api/health`
-- **Technical Document:** [docs/tech-doc/TECH_DOC.md](./docs/tech-doc/TECH_DOC.md)
+- **Frontend (Vercel):** [https://3d-product-viewer-omega.vercel.app](https://3d-product-viewer-omega.vercel.app)
+- **Backend Health (Render):** [https://threed-product-viewer-api-s5qp.onrender.com/api/health](https://threed-product-viewer-api-s5qp.onrender.com/api/health)
+- **Technical Document:** [docs/tech-doc/TECH_DOC.md](./docs/tech-doc/TECH_DOC.md) · [PDF](./docs/tech-doc/TECH_DOC.pdf)
 
 ## Features
 
